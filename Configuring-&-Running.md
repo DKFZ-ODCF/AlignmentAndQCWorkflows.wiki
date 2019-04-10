@@ -48,6 +48,107 @@ The result will be that in the files `$sample_$pid(_targetExtract)?.rmdup.bam.De
 
 *NOTE:* Currently, the WGBS workflow variant uses the `CHR_PREFIX`-variable for another purpose and, therefore, can not collect dedicated statistics for xenograft data.   
 
+## Information for specific protocols
+
+The plugin contains three related workflows for WGS, WES and WGBS data. The way to invoke a specific workflows is to set the `availableAnalyses` section in the project configuration to the configuration name of the desired workflow (i.e. the name of the configuration file in the plugin's `resources/configurationFiles` directory). Examples will be given below.
+
+## Whole Genome Sequencing (WGS) 
+
+In summary, the WGS workflows first aligns reads per "lane" file, sorts the resulting BAMs. In a second job, the "lane" BAMs are combined and duplication marking is done (no reads are removed). The remaining jobs do some additional QC on the results. In particular, the WGS workfolw does some GC- and replication-timing bias corrections for the coverage estimates, as are described is the documentation of the [ACEseq workflow](https://aceseq.readthedocs.io/en/latest/methods.html#gc-replication-timing-bias-correction).
+
+![WGS job structure](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.github.com/DKFZ-ODCF/AlignmentAndQCWorkflows/master/docs/images/jobs-wgs.puml)
+
+An basic WGS analysis project XML may look like this:
+
+```xml
+<configuration
+        configurationType="project"
+        name="configurationName"
+        description="The description">
+
+    <subconfigurations>
+        <configuration name="config" usedresourcessize="xl">
+            <availableAnalyses>
+                <analysis id="WGS" configuration="qcAnalysis"/>
+            </availableAnalyses>
+        </configuration>
+    </subconfigurations>
+</configuration>
+```
+
+## Whole Exome Sequencing (WES)
+
+For WES data the workflow structure is generally the same as for WGS data, except that the ACEseq QC is not done. The QC statistics for exome data account for the target regions only, otherwise the estimates would be widely off any relevant value.
+
+![WES job structure](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.github.com/DKFZ-ODCF/AlignmentAndQCWorkflows/master/docs/images/jobs-wes.puml)
+
+You can create a target for an WES analysis by referencing the "exomeAnalysis" in the `<availableAnalyses>` block.
+
+```xml
+...
+                <analysis id="WES" configuration="exomeAnalysis"/>
+...
+```
+
+## Whole Genome Bisulfite Sequencing (WGBS)
+
+The WGBS variant does bisulfite calling on the fly with a patched version of [methylCtools](https://github.com/hovestadt/methylCtools) that is included in this repository. The workflow can handle not only WGBS but also tagmentation-WGBS data as described by [Wang _et al._, 2013](https://doi.org/10.1038/nprot.2013.118). Tagmentation data is based on independently amplified libraries, which makes it necessary to do independent duplication marking for each individual library before merging everything into a final merged-BAM. Note that this additional merging step only invoked if there are multiple libraries are actually provided.
+
+![WGBS job structure](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.github.com/DKFZ-ODCF/AlignmentAndQCWorkflows/master/docs/images/jobs-wgbs.puml)
+
+The WGBS workflow is invoked if the "bisulfiteCoreAnalysis" configuration is referenced in the `<availableAnalyses>` section of the config file:
+
+```xml
+...
+                <analysis id="WGBS" configuration="bisulfiteCoreAnalysis"/>
+...
+```
+
+### Swift Biosciences ACCEL-NGS 1S PLUS & METHYL-SEQ
+
+The protocol produces a second read (R2) fragment-end of on average 8 bp containing non-genomic sequences with low complexity. As these sequences are not of genomic origin they should be trimmed off. Because of read through with fragments shorter than the read length, the advise by Swift Biosciences is to trim off this non-genomic 10 bp from *both* fragment ends (compare [here](https://www.westburg.eu/uploads/fckconnector/6f34a0c2-8c61-4ef2-b79d-fe45db09ba51/2888031684)). Like for the WGS workflow, the trimming off is done by trimmomatic before the actual alignment and can be customized as described by adapting the option `ADAPTOR_TRIMMING_OPTIONS_1`. The variable `ADAPTOR_TRIMMING_OPTIONS_1_SwiftAccelNgs` has the correct trimming parameters for the Swift ACCEL-NGS protocol predefined. You can add the following configuration to your `<configurationvalues>` section:
+
+```xml
+<cvalue name="IS_TAGMENTATION" value="false" type="boolean"
+        description="true: Ignore 9 bp at read start for methylation statistics"/>
+<cvalue name='ADAPTOR_TRIMMING_OPTIONS_1_SwiftAccelNgs' value='"ILLUMINACLIP:${CLIP_INDEX}:2:30:10:8:true SLIDINGWINDOW:4:15 MINLEN:36 HEADCROP:10"' type="string"
+        description="Swift Biosciences Accel-NGS Methyl-Seq DNA Library Kit"/>
+<cvalue name="ADAPTOR_TRIMMING_OPTIONS_1" value="${ADAPTOR_TRIMMING_OPTIONS_1_SwiftAccelNgs}" type="string"/>
+```
+
+Note that here `IS_TAGMENTATION` is set to false, so no additionally ignore 9 bp during bisulphite calling.
+
+Finally note, that we currently use trimmomatic, which -- by itself -- cannot just trim 10 bp from the distal fragment end independent of quality scores. This means that for short fragments only the adapter is trimmed, but not, as suggested by the protocol producer, the additional 10 bp. 
+
+### WGBS-Tagmentation
+
+WGBS-tagmentation ([Wang _et al._, 2013](https://doi.org/10.1038/nprot.2013.118)) produces about 9 bp of genomic sequences on both fragment ends that show a conversion bias. Because these sequences are genomic, they contain information for the alignment and should not get trimmed off completely. However, because they are biased they need to be ignored during the bisulphite calling. This is the function of the patch of [methylCtools](https://github.com/hovestadt/methylCtools), to ignore the biased 9 bp. Therefore, for tagmentation you need to set 
+
+```xml
+<cvalue name="IS_TAGMENTATION" value="true"
+        description="true: Ignore 9 bp at read start for methylation statistics"/>
+``` 
+
+in your configuration.
+
+Note that tagmentation data is based on independently amplified libraries, which makes it necessary to do independent duplication marking for each individual library before merging everything into a final merged-BAM.
+
+### PBAT
+
+The Post-Bisulfite Adapter Tagging (PBAT; [Miura _et al._, 2012](https://doi.org/10.1093/nar/gks454)) protocol produces undirectional read pairs. 
+
+By setting `reorderUndirectionalWGBSReadPairs` the a read-reordering script will be run that decides based on the relative frequencies of TC and AG dinucleotides in both reads, what is the most likely correct orientations of the reads, and may then swap the two reads. Reads that cannot be unambiguously classified are currently dropped. Note that after the swapping, the read-numbers of swapped reads are reversed: What was R1 in the input FASTQ will be R2 in the output BAM, and vice versa. The original script for swapping, including a documentation of the underlying ideas, can be found [here](https://github.com/cimbusch/TWGBS.git).
+
+Furthermore, for PBAT data the "tagmentation" variant of the bisulphite calling should be used, in which the first 9 bp of the reads are ignored. Apparently, there is a conversion bias in the first read bases, probably because of random priming. For more information you can read [this article](https://sequencing.qcfail.com/articles/mispriming-in-pbat-libraries-causes-methylation-bias-and-poor-mapping-efficiencies/). Note that the bias may extend further than 9 bp, but our current script versions can only ignore 9 bases. Feel free to make a pull request, or wait until we are fixing this ourselves. 
+
+```xml
+<cvalue name="IS_TAGMENTATION" value="true"
+        description="true: Ignore 9 bp at read start for methylation statistics"/>
+<cvalue name="reorderUndirectionalWGBSReadPairs" value="true"
+        description="true: swap R1/R2 based on nucleotide statistics to approximate directional protocol"/>
+
+```
+
 # Resource Requirements
 
 The workflow is rather tuned to minimize IO. For instance, the tools are glued together using pipes. However, the duplication marking and the BAM sorting steps produce temporary files. These two and the BWA step are also the memory-hungry steps, while BWA is the step that requires most CPU time. 
