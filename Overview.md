@@ -1,5 +1,3 @@
-# Alignment and Quality Control Plugin for Roddy
-
 This plugins contains alignment and quality control related [Roddy](https://github.com/TheRoddyWMS/Roddy) workflows:
 
 - PanCancer alignment workflow for 
