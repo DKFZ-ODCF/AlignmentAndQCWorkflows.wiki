@@ -158,4 +158,4 @@ Various versions are or have been in production mode at the DKFZ/ODCF. These oft
 
 # Change Logs
 
-Please see the [changelogs file](Changelog.md) for details.
+Please see the [changelogs file](../blob/master/Changelog.md) for details.
