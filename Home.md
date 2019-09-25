@@ -3,7 +3,7 @@ This plugins contains alignment and quality control related [Roddy](https://gith
 - PanCancer alignment workflow for 
   - whole genome sequencing (WGS) and
   - whole exome sequencing (WES)
-- Whole genome bisulfite workflow (WGBS) using [methylCtools](https://github.com/hovestadt/methylCtools)
+- Whole genome bisulfite workflow (WGBS) using (a patched version of) [methylCtools](https://github.com/hovestadt/methylCtools)
 
 These workflows are basically BWA alignment (bwa mem) workflows with plenty of additional quality control steps.
 
